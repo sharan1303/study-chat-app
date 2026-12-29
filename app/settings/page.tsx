@@ -588,5 +588,3 @@ export default function SettingsPage() {
     </Suspense>
   );
 }
-
-export const dynamic = "force-dynamic";

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { auth } from "@clerk/nextjs/server";
 import ChatPage from "@/components/Chat/ChatPage";
 import { ChatPageLoading } from "@/components/Chat/ChatPageLoading";
-import { Message } from "@ai-sdk/react";
+import type { UIMessage } from "ai";
 import { WELCOME_PROMPT, WELCOME_RESPONSE } from "@/lib/prompts";
 import prisma from "@/lib/prisma";
 import { cookies } from "next/headers";
@@ -142,7 +142,18 @@ export default async function WelcomeChat() {
   const chatId = await getOrCreateWelcomeChatId(userId, sessionId);
 
   // Include the welcome conversation
-  const initialMessages: Message[] = [WELCOME_PROMPT, WELCOME_RESPONSE];
+  const initialMessages: UIMessage[] = [
+    {
+      id: WELCOME_PROMPT.id,
+      role: WELCOME_PROMPT.role,
+      parts: [{ type: "text", text: WELCOME_PROMPT.content }],
+    },
+    {
+      id: WELCOME_RESPONSE.id,
+      role: WELCOME_RESPONSE.role,
+      parts: [{ type: "text", text: WELCOME_RESPONSE.content }],
+    },
+  ];
 
   return (
     <Suspense fallback={<ChatPageLoading />}>

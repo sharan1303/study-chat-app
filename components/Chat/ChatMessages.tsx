@@ -4,7 +4,7 @@ import React, { useState, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import CodeBlock from "./CodeBlock";
 import { Check, Copy } from "lucide-react";
-import type { Message } from "@ai-sdk/react";
+import type { UIMessage } from "@ai-sdk/react";
 import { getOSModifierKey, extractSourcesFromContent } from "@/lib/utils";
 import { toast } from "sonner";
 import FileAttachment from "@/components/Chat/FileAttachment";
@@ -36,7 +36,7 @@ interface FileContent {
 type MessageContent = TextContent | FileContent;
 
 export interface ChatMessagesProps {
-  messages: Message[];
+  messages: UIMessage[];
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   modelName: string;
   isLoading?: boolean;
@@ -44,6 +44,38 @@ export interface ChatMessagesProps {
   copiedMessageId?: string | null;
   stop?: () => void;
 }
+
+// Helper to normalize AI SDK v5 UIMessage.parts (or legacy message.content) into MessageContent[]
+const extractMessageContent = (message: UIMessage): MessageContent[] => {
+  if (Array.isArray(message.parts) && message.parts.length > 0) {
+    const result: MessageContent[] = [];
+    for (const part of message.parts) {
+      if (part.type === "text") {
+        result.push({ type: "text", text: part.text });
+      } else if (part.type === "file") {
+        const base64Match = part.url?.match(/^data:[^;]+;base64,(.*)$/);
+        result.push({
+          type: "file",
+          data: base64Match ? base64Match[1] : part.url || "",
+          mimeType: part.mediaType,
+          name: part.filename,
+        });
+      }
+    }
+    return result;
+  }
+
+  const legacyContent = (
+    message as unknown as { content?: string | MessageContent[] }
+  ).content;
+  if (typeof legacyContent === "string") {
+    return [{ type: "text", text: legacyContent }];
+  }
+  if (Array.isArray(legacyContent)) {
+    return legacyContent;
+  }
+  return [];
+};
 
 // Helper function to extract text from message content for clipboard
 const getClipboardText = (content: string | MessageContent[]) => {
@@ -60,7 +92,7 @@ const renderMessageContent = (
   content: string | MessageContent[],
   messageId: string,
   isAssistant: boolean,
-  message?: Message
+  message?: UIMessage
 ) => {
   // Collect file attachments for the SourcesDialog
   const files: FileAttachmentType[] = [];
@@ -211,11 +243,15 @@ const formatAssistantContent = (
 };
 
 const UserMessage: React.FC<{
-  message: Message;
+  message: UIMessage;
   copyToClipboard: (text: string) => void;
   isCopied: boolean;
 }> = ({ message, copyToClipboard, isCopied }) => {
   const messageRef = useRef<HTMLDivElement>(null);
+  const content = React.useMemo(
+    () => extractMessageContent(message),
+    [message]
+  );
 
   // Add keyboard shortcut listener
   React.useEffect(() => {
@@ -224,7 +260,7 @@ const UserMessage: React.FC<{
       if ((e.metaKey || e.ctrlKey) && e.key === "c") {
         if (messageRef.current?.matches(":hover")) {
           e.preventDefault();
-          copyToClipboard(getClipboardText(message.content));
+          copyToClipboard(getClipboardText(content));
         }
       }
     };
@@ -233,7 +269,7 @@ const UserMessage: React.FC<{
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [message.content, copyToClipboard]);
+  }, [content, copyToClipboard]);
 
   return (
     <div
@@ -243,7 +279,7 @@ const UserMessage: React.FC<{
       data-message-id={message.id}
     >
       <div className="rounded-xl p-4 bg-card text-card-foreground break-words">
-        {renderMessageContent(message.content, message.id, false, message)}
+        {renderMessageContent(content, message.id, false, message)}
       </div>
       <div className="mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
         <TooltipProvider>
@@ -253,13 +289,11 @@ const UserMessage: React.FC<{
                 tabIndex={0}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
-                    copyToClipboard(getClipboardText(message.content));
+                    copyToClipboard(getClipboardText(content));
                   }
                 }}
                 type="button"
-                onClick={() =>
-                  copyToClipboard(getClipboardText(message.content))
-                }
+                onClick={() => copyToClipboard(getClipboardText(content))}
                 className="flex items-center p-2 rounded text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-700"
                 aria-label="Copy message"
               >
@@ -281,12 +315,16 @@ const UserMessage: React.FC<{
 };
 
 const AssistantMessage: React.FC<{
-  message: Message;
+  message: UIMessage;
   modelName: string;
   copyToClipboard: (text: string) => void;
   isCopied: boolean;
 }> = ({ message, modelName, copyToClipboard, isCopied }) => {
   const messageRef = useRef<HTMLDivElement>(null);
+  const content = React.useMemo(
+    () => extractMessageContent(message),
+    [message]
+  );
 
   // Debug message metadata
   React.useEffect(() => {
@@ -294,8 +332,7 @@ const AssistantMessage: React.FC<{
       messageId: message.id,
       hasMetadata: !!(message as any).metadata,
       metadata: (message as any).metadata,
-      contentType: typeof message.content,
-      isArray: Array.isArray(message.content),
+      partsCount: message.parts?.length ?? 0,
     });
   }, [message]);
 
@@ -306,7 +343,7 @@ const AssistantMessage: React.FC<{
       if ((e.metaKey || e.ctrlKey) && e.key === "c") {
         if (messageRef.current?.matches(":hover")) {
           e.preventDefault();
-          copyToClipboard(getClipboardText(message.content));
+          copyToClipboard(getClipboardText(content));
         }
       }
     };
@@ -315,7 +352,7 @@ const AssistantMessage: React.FC<{
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [message.content, copyToClipboard]);
+  }, [content, copyToClipboard]);
 
   return (
     <div
@@ -325,7 +362,7 @@ const AssistantMessage: React.FC<{
       data-message-id={message.id}
     >
       <div className="prose prose-xs dark:prose-invert max-w-none w-full break-words prose-spacing text-sm">
-        {renderMessageContent(message.content, message.id, true, message)}
+        {renderMessageContent(content, message.id, true, message)}
       </div>
       <div className="mb-4 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-5">
         <TooltipProvider>
@@ -335,13 +372,11 @@ const AssistantMessage: React.FC<{
                 tabIndex={0}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
-                    copyToClipboard(getClipboardText(message.content));
+                    copyToClipboard(getClipboardText(content));
                   }
                 }}
                 type="button"
-                onClick={() =>
-                  copyToClipboard(getClipboardText(message.content))
-                }
+                onClick={() => copyToClipboard(getClipboardText(content))}
                 className="flex items-center p-2 rounded text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-700"
                 aria-label="Copy message"
               >

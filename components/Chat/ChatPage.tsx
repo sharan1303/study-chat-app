@@ -2,7 +2,6 @@
 
 import React from "react";
 import { Loader2 } from "lucide-react";
-import { Message } from "@ai-sdk/react";
 import { toast } from "sonner";
 import { ModuleWithResources } from "@/lib/actions";
 import { useRouter } from "next/navigation";
@@ -11,7 +10,11 @@ import Header from "../Main/Header";
 import dynamic from "next/dynamic";
 
 // Import the useFileChat hook for PDF support
-import { useFileChat } from "@/hooks/useOptionsChat";
+import {
+  useFileChat,
+  getMessageText,
+  type InitialChatMessage,
+} from "@/hooks/useOptionsChat";
 import { AVAILABLE_MODELS, SUPPORTED_MODELS } from "@/lib/models";
 
 // Import the components that don't need to be loaded dynamically
@@ -58,7 +61,7 @@ export default function ChatPage({
 }: {
   initialModuleDetails?: ModuleWithResources | null;
   chatId: string;
-  initialMessages?: Message[];
+  initialMessages?: InitialChatMessage[];
   isAuthenticated?: boolean;
   initialTitle?: string;
   forceOldest?: boolean;
@@ -299,7 +302,7 @@ export default function ChatPage({
       (chatId === "new" || !chatId.includes("-")) // Additional check for truly new chat IDs
     ) {
       // Update the display title with the first user message
-      const firstUserMessage = messages[0].content.substring(0, 50);
+      const firstUserMessage = getMessageText(messages[0]).substring(0, 50);
       const displayedTitle =
         firstUserMessage + (firstUserMessage.length >= 50 ? "..." : "");
       setDisplayTitle(displayedTitle);

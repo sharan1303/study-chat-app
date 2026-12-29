@@ -10,7 +10,7 @@ export async function testGoogleApiConnection() {
       model: google("models/gemini-2.0-flash"),
       messages: [{ role: "user", content: "Hello, this is a test message." }],
       temperature: 0.7,
-      maxTokens: 100,
+      maxOutputTokens: 100,
     });
 
     console.log("Connection successful!");
