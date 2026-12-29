@@ -1,4 +1,9 @@
-import { streamText, CoreMessage } from "ai";
+import {
+  streamText,
+  convertToModelMessages,
+  type ModelMessage,
+  type UIMessage,
+} from "ai";
 import { getModuleContext } from "@/lib/modules";
 import {
   getInitializedModel,
@@ -36,11 +41,45 @@ interface TextPart extends ContentPart {
 interface FilePart extends ContentPart {
   type: "file";
   data: string;
-  mimeType: string;
+  mediaType?: string;
+  mimeType?: string;
+  filename?: string;
+  name?: string;
 }
 
 // Type for content array
 type ContentArray = (TextPart | FilePart)[];
+
+// Normalize incoming messages (supports both AI SDK v5 UIMessage[] with `parts` and legacy { role, content }[])
+function normalizeIncomingMessages(rawMessages: any[]): ModelMessage[] {
+  if (!Array.isArray(rawMessages)) return [];
+  const hasUIMessages = rawMessages.some((m) => Array.isArray(m?.parts));
+  if (hasUIMessages) {
+    const uiMessages: UIMessage[] = rawMessages.map((m, idx) => {
+      if (Array.isArray(m.parts)) {
+        return m as UIMessage;
+      }
+      const text =
+        typeof m.content === "string"
+          ? m.content
+          : Array.isArray(m.content)
+            ? m.content
+                .filter(
+                  (p: any) => p?.type === "text" && typeof p.text === "string"
+                )
+                .map((p: any) => p.text)
+                .join("\n")
+            : "";
+      return {
+        id: m.id ?? `msg-${idx}`,
+        role: m.role,
+        parts: [{ type: "text", text }],
+      };
+    });
+    return convertToModelMessages(uiMessages);
+  }
+  return rawMessages as ModelMessage[];
+}
 
 // Define citation types for search results
 interface CitationSource {
@@ -101,6 +140,9 @@ export async function POST(request: Request) {
       );
     }
 
+    // Normalize incoming messages (handles AI SDK v5 UIMessage[] with `parts` as well as legacy messages)
+    let processedMessages: ModelMessage[] = normalizeIncomingMessages(messages);
+
     // Immediately send a user.message.sent event to update the sidebar
     if (shouldSaveHistory && (userId || sessionId)) {
       try {
@@ -108,12 +150,19 @@ export async function POST(request: Request) {
         const moduleDetails = moduleId ? await getModuleMeta(moduleId) : null;
 
         // Get the last user message for the chat title
-        const lastMessage = messages[messages.length - 1];
-        const messageTitle = formatChatTitle(
-          typeof lastMessage.content === "string"
+        const lastMessage = processedMessages[processedMessages.length - 1];
+        const lastMessageText = !lastMessage
+          ? "New Chat"
+          : typeof lastMessage.content === "string"
             ? lastMessage.content
-            : lastMessage.content[0]?.text || "New Chat"
-        );
+            : Array.isArray(lastMessage.content)
+              ? (
+                  lastMessage.content.find(
+                    (part: any) => part?.type === "text"
+                  ) as TextPart | undefined
+                )?.text || "New Chat"
+              : "New Chat";
+        const messageTitle = formatChatTitle(lastMessageText);
 
         // Send an immediate event with the user's message
         const immediateMessageData = {
@@ -181,12 +230,6 @@ export async function POST(request: Request) {
         );
       }
     }
-
-    // Process messages for content extraction and format adjustment
-    let processedMessages = messages.map((message: CoreMessage) => {
-      // For all messages, just return as is - we'll handle content type differences when needed
-      return message;
-    });
 
     // Validate attachment count and total size
     const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024; // 10MB
@@ -278,12 +321,12 @@ export async function POST(request: Request) {
                 console.log(`Processing document attachment: ${att.mimeType}`);
               }
 
-              // Add the attachment to the message content
+              // Add the attachment to the message content (AI SDK v5 FilePart uses mediaType/filename)
               updatedContent.push({
                 type: "file",
                 data: att.data,
-                mimeType: att.mimeType,
-                name: att.name,
+                mediaType: att.mimeType,
+                filename: att.name,
               });
 
               console.log(
@@ -299,7 +342,7 @@ export async function POST(request: Request) {
           updatedMessages[lastMessageIndex] = {
             ...updatedMessages[lastMessageIndex],
             content: updatedContent,
-          };
+          } as ModelMessage;
           processedMessages = updatedMessages;
         } catch (attachmentError) {
           console.error("Error processing attachments:", attachmentError);
@@ -327,14 +370,14 @@ export async function POST(request: Request) {
     }
 
     // Format messages for the model including the system message
-    const formattedMessages: CoreMessage[] = [
+    const formattedMessages: ModelMessage[] = [
       { role: "system", content: systemMessage },
       ...processedMessages,
     ];
 
     // Create chat title from first user message
     const firstUserMessage = processedMessages.find(
-      (m: CoreMessage) => m.role === "user"
+      (m: ModelMessage) => m.role === "user"
     );
     let titleText = "New Chat";
 
@@ -466,7 +509,7 @@ export async function POST(request: Request) {
 
           // Step 1: Always extract file attachments from the last user message
           const lastUserMessage = processedMessages.find(
-            (msg: CoreMessage) => msg.role === "user"
+            (msg: ModelMessage) => msg.role === "user"
           );
 
           if (lastUserMessage) {
@@ -474,11 +517,12 @@ export async function POST(request: Request) {
               lastUserMessage.content.forEach((part: any) => {
                 if (part.type === "file") {
                   fileAttachments.push({
-                    name: part.name || `File`,
-                    type: part.mimeType,
-                    size: part.data
-                      ? Math.ceil(part.data.length * 0.75)
-                      : undefined,
+                    name: part.filename || part.name || `File`,
+                    type: part.mediaType || part.mimeType,
+                    size:
+                      typeof part.data === "string"
+                        ? Math.ceil(part.data.length * 0.75)
+                        : undefined,
                   });
                 }
               });
@@ -519,7 +563,7 @@ export async function POST(request: Request) {
             try {
               // For saving to database, simplify messages to string content
               const simplifiedMessages = processedMessages.map(
-                (message: CoreMessage) => {
+                (message: ModelMessage) => {
                   if (typeof message.content === "string") {
                     return { role: message.role, content: message.content };
                   }

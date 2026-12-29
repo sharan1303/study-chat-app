@@ -41,11 +41,6 @@ const nextConfig = {
     ],
   },
 
-  // Disable ESLint during builds to speed up build time
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
-
   // Ignore TypeScript errors during builds
   typescript: {
     ignoreBuildErrors: true,

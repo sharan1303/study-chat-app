@@ -7,7 +7,7 @@ import { generateId, decodeModuleSlug } from "@/lib/utils";
 import ChatPage from "@/components/Chat/ChatPage";
 import { ChatPageLoading } from "@/components/Chat/ChatPageLoading";
 import { useMemo } from "react";
-import { Message } from "@ai-sdk/react";
+import type { UIMessage } from "@ai-sdk/react";
 import { createModuleWelcomeMessage } from "@/lib/prompts";
 import { ModuleWithResources } from "@/lib/actions";
 
@@ -52,10 +52,16 @@ export default function NewModuleChat() {
   const chatId = useMemo(() => generateId(), []);
 
   // Create an initial welcome message
-  const welcomeMessage = useMemo<Message>(
-    () => createModuleWelcomeMessage(moduleData?.name || decodedModuleName),
-    [moduleData, decodedModuleName]
-  );
+  const welcomeMessage = useMemo<UIMessage>(() => {
+    const msg = createModuleWelcomeMessage(
+      moduleData?.name || decodedModuleName
+    );
+    return {
+      id: msg.id,
+      role: msg.role,
+      parts: [{ type: "text", text: msg.content }],
+    };
+  }, [moduleData, decodedModuleName]);
 
   // Use useState for isNewChat to ensure SSR compatibility
   const [isNewChat, setIsNewChat] = useState(true);
@@ -365,6 +371,3 @@ export default function NewModuleChat() {
     />
   );
 }
-
-// Add this export to allow dynamic rendering
-export const dynamic = "force-dynamic";

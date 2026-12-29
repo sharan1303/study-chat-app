@@ -1,9 +1,9 @@
-import { Clerk } from "@clerk/express";
+import { createClerkClient } from "@clerk/backend";
 import { PrismaClient } from "@prisma/client";
 import "dotenv/config";
 
 // Initialize Clerk with the secretKey
-const clerk = new Clerk({ apiKey: process.env.CLERK_SECRET_KEY });
+const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
 const prisma = new PrismaClient();
 
 /**
@@ -28,7 +28,7 @@ async function syncUsers() {
 
   try {
     // Get all users from Clerk
-    const clerkUsers = await clerk.users.getUserList();
+    const { data: clerkUsers } = await clerk.users.getUserList();
     console.log(`Found ${clerkUsers?.length || 0} users in Clerk`);
 
     // Process each user

@@ -20,7 +20,7 @@ const isPublicRoute = createRouteMatcher([
 
 // This combined middleware handles authentication, welcome chat redirection, and dynamic rendering
 export default clerkMiddleware(
-  (auth, req: NextRequest) => {
+  async (auth, req: NextRequest) => {
     // Redirect users to welcome chat when they visit the root path for the first time
     if (req.nextUrl.pathname === "/") {
       // Check if visited cookie exists
@@ -71,7 +71,7 @@ export default clerkMiddleware(
     }
 
     // For protected routes, ensure user is authenticated
-    auth.protect();
+    await auth.protect();
 
     // Handle dynamic rendering after auth check
     const path = req.nextUrl.pathname;
